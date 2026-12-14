@@ -1,23 +1,18 @@
-// BAGAN MALAM 3D — game logic.
-// Screens: menu -> place/mode -> play, plus shop, book (per place),
-// options. In play, the gear panel (g.gearOpen) holds depth/bait/
-// info so the 3D view stays clean (Ahmad 14 Des 00:15 WIB).
-// Economy: coins are scarce (COIN_RATE), gear costs many nights.
-// Modes differ in earnings AND in how hard fish fight on the reel.
-// All three place books complete = TAMAT.
+// BAGAN MALAM v4 game state — full game structure.
+// Screens: menu -> place/mode -> play, plus shop, book (logbook),
+// options. Profile (coins, gear, bait, logbook, records, options)
+// persists across nights; main.js saves it to localStorage.
+// Play phases: idle -> cast -> wait -> bite -> reel -> caught.
+// Reel fights are short by design (Ahmad: "kalau lama lama pegel"):
+// common fish land in ~3-6s of active reeling, big ones ~8-12s.
 
-import { makeRng, rngRange } from './rng.js';
-import {
-  SPECIES, BAITS, GEAR, TIERS, tierOf,
-  speciesByDepth, speciesOfPlace, placeById, placeProgress, gameComplete,
-} from './species.js';
-
-export const COIN_RATE = 0.015;
+import { makeRng, rngRange, rngInt } from './rng.js';
+import { SPECIES, BAITS, GEAR, speciesByDepth, speciesOfPlace, placeById } from './species.js';
 
 export const MODES = [
-  { id: 'easy', name: 'EASY', note: 'ikan jinak · koin kecil · target 40', fightMul: 0.5, tensionMul: 0.55, rareMul: 0.6, target: 40, valueMul: 0.7, reelSpeedMul: 1.4, biteWin: 1.4 },
-  { id: 'medium', name: 'MEDIUM', note: 'seimbang · target 90', fightMul: 1, tensionMul: 1, rareMul: 1, target: 90, valueMul: 1, reelSpeedMul: 1, biteWin: 1 },
-  { id: 'hard', name: 'HARD', note: 'tarikan kuat · koin besar · target 160', fightMul: 1.45, tensionMul: 1.5, rareMul: 2.4, target: 160, valueMul: 1.6, reelSpeedMul: 0.95, biteWin: 0.65 },
+  { id: 'easy', name: 'EASY', note: 'ikan jinak · target 1.200', fightMul: 0.55, tensionMul: 0.6, rareMul: 0.8, target: 1200, valueMul: 1, reelSpeedMul: 1.35, biteWin: 1.3 },
+  { id: 'medium', name: 'MEDIUM', note: 'seimbang · target 2.500', fightMul: 1, tensionMul: 1, rareMul: 1, target: 2500, valueMul: 1, reelSpeedMul: 1, biteWin: 1 },
+  { id: 'hard', name: 'HARD', note: 'agresif · koin ×1,5 · 4.000', fightMul: 1.45, tensionMul: 1.5, rareMul: 2.2, target: 4000, valueMul: 1.5, reelSpeedMul: 0.92, biteWin: 0.7 },
 ];
 
 export function modeById(id) {
@@ -26,16 +21,13 @@ export function modeById(id) {
 
 export function newProfile() {
   return {
-    coins: 12,
+    coins: 40,
     gear: {},
-    baitStock: { teri: 30, udang: 3, cumi: 3, kembung: 1 },
-    nights: [],
-    records: {},
-    caughtAll: [],
+    baitStock: { teri: 99, udang: 3, cumi: 3, kembung: 1 },
+    nights: [], // {n, place, mode, count, coins, best}
+    records: {}, // species name -> heaviest kg
+    caughtAll: [], // species names ever caught
     nightCount: 0,
-    totalEarned: 0,
-    totalCatches: 0,
-    tamat: false,
     options: { sound: true, vibrate: true, quality: 'high' },
   };
 }
@@ -46,25 +38,22 @@ export function newGame(seed, profile) {
     rng: makeRng(seed),
     seed,
     profile: p,
-    screen: 'menu',
+    screen: 'menu', // menu | place | shop | book | options | play
     returnTo: 'menu',
     placeId: 'bagan',
     modeId: 'medium',
-    bookPlace: 'bagan',
-    gearOpen: false,
     phase: 'idle',
-    phaseT: 0,
     depth: 2,
     baitId: 'cumi',
     coins: p.coins,
     gear: p.gear,
     baitStock: p.baitStock,
     clock: placeById('bagan').session.start,
-    catches: [],
+    catches: [], // tonight: {name, weight, value, depth}
     caughtSet: new Set(p.caughtAll),
     castPower: 0,
     castDir: 1,
-    fish: null,
+    fish: null, // {sp, weight, dist, fightEff, pullTimer, pulling}
     waitTimer: 0,
     biteTimer: 0,
     tension: 0,
@@ -78,20 +67,13 @@ export function newGame(seed, profile) {
     reelTime: 0,
     lastReelTime: 0,
     maxReelTime: 0,
-    tamatJustNow: false,
   };
-}
-
-function setPhase(g, phase) {
-  g.phase = phase;
-  g.phaseT = 0;
 }
 
 export function startNight(g) {
   const place = placeById(g.placeId);
   g.screen = 'play';
-  g.gearOpen = false;
-  setPhase(g, 'idle');
+  g.phase = 'idle';
   g.fish = null;
   g.catches = [];
   g.clock = place.session.start;
@@ -102,27 +84,25 @@ export function startNight(g) {
   g.reelTime = 0;
   g.lastReelTime = 0;
   g.maxReelTime = 0;
-  g.tamatJustNow = false;
-  g.message = '';
-  g.msgTimer = 0;
+  g.message = `${place.name} · Mode ${modeById(g.modeId).name} — pilih kedalaman & umpan, lalu LEMPAR!`;
+  g.msgTimer = 3;
 }
 
 export function openScreen(g, screen) {
   if (screen === 'shop' || screen === 'book' || screen === 'options') {
     g.returnTo = g.screen === 'play' ? 'play' : 'menu';
   }
-  if (screen === 'book') g.bookPlace = g.placeId;
   g.screen = screen;
 }
 
 export function closeScreen(g) {
-  g.screen = g.returnTo === 'play' ? 'play' : 'menu';
+  g.screen = g.returnTo === 'play' && !g.nightOver ? 'play' : g.returnTo === 'play' ? 'play' : 'menu';
+  if (g.screen !== 'play') g.screen = 'menu';
 }
 
 export function toMenu(g) {
   g.screen = 'menu';
-  g.gearOpen = false;
-  setPhase(g, 'idle');
+  g.phase = 'idle';
   g.fish = null;
 }
 
@@ -176,22 +156,16 @@ export function targetWithBonus(g) {
   return g.gear.ember ? Math.round(t * 1.2) : t;
 }
 
-export function fishValue(sp, weight, mode) {
-  return Math.max(1, Math.round(weight * sp.price * COIN_RATE * mode.valueMul));
-}
-
 export function chooseFish(g) {
   const mode = modeById(g.modeId);
   const pool = speciesByDepth(g.depth, g.placeId);
   const bait = baitById(g.baitId);
   const weighted = [];
   for (const sp of pool) {
-    const tier = tierOf(sp);
-    let w = tier.spawn;
+    let w = 10 / sp.rare;
     if (sp.bait === bait.id) w *= 3.2;
-    if (g.gear.joran && sp.tier >= 1) w *= 1.8;
-    if (sp.tier >= 2) w *= mode.rareMul;
-    else if (sp.tier === 1) w *= 1 + (mode.rareMul - 1) * 0.4;
+    if (g.gear.joran && sp.depth === 2) w *= 1.8;
+    if (sp.rare >= 5) w *= mode.rareMul;
     weighted.push({ sp, w });
   }
   const total = weighted.reduce((s, x) => s + x.w, 0);
@@ -201,13 +175,11 @@ export function chooseFish(g) {
     roll -= x.w;
     if (roll <= 0) { chosen = x.sp; break; }
   }
-  const tier = tierOf(chosen);
-  const raw = rngRange(g.rng, chosen.wMin, chosen.wMax) * tier.weightMul;
-  const weight = Math.round(raw * 10) / 10;
+  const weight = Math.round(rngRange(g.rng, chosen.wMin, chosen.wMax) * 10) / 10;
   return {
     sp: chosen,
     weight,
-    dist: rngRange(g.rng, 34, 48),
+    dist: rngRange(g.rng, 34, 48), // short fights: nobody's thumb gets tired
     fightEff: chosen.fight * mode.fightMul,
     pullTimer: rngRange(g.rng, 0.5, 1.1),
     pulling: false,
@@ -217,11 +189,11 @@ export function chooseFish(g) {
 export function startCast(g) {
   if (g.screen !== 'play' || g.phase !== 'idle' || g.nightOver) return;
   if ((g.baitStock[g.baitId] || 0) <= 0) {
-    g.message = 'Umpan habis';
-    g.msgTimer = 1.6;
+    g.message = 'Umpan habis! Beli di TOKO.';
+    g.msgTimer = 2;
     return;
   }
-  setPhase(g, 'cast');
+  g.phase = 'cast';
   g.castPower = 0;
   g.castDir = 1;
 }
@@ -229,33 +201,35 @@ export function startCast(g) {
 export function releaseCast(g) {
   if (g.phase !== 'cast') return;
   g.baitStock[g.baitId] -= 1;
-  setPhase(g, 'wait');
+  g.phase = 'wait';
   const lampBonus = g.gear.lampu ? 0.6 : 1;
   g.waitTimer = rngRange(g.rng, 1.0, 2.2) * lampBonus * (1.25 - g.castPower / 160);
   g.fish = chooseFish(g);
+  g.message = 'Menunggu ikan mendekat...';
 }
 
 export function strike(g) {
   if (g.phase !== 'bite') return;
-  setPhase(g, 'reel');
+  g.phase = 'reel';
   g.tension = 42;
   g.reelTime = 0;
+  g.message = 'KENA! Tahan GULUNG, jaga jarum di zona hijau!';
 }
 
 export function update(g, dt, input) {
   if (g.msgTimer > 0) g.msgTimer -= dt;
   if (g.snapFlash > 0) g.snapFlash -= dt;
-  g.phaseT += dt;
   g.reeling = !!input.reel;
   if (g.screen !== 'play') return;
   const place = placeById(g.placeId);
   if (!g.nightOver) {
-    g.clock += dt * 2.2;
+    g.clock += dt * 2.2; // 1 detik nyata = 2,2 menit sesi
     if (g.clock >= place.session.end) {
       g.nightOver = true;
-      setPhase(g, 'idle');
+      g.phase = 'idle';
       g.fish = null;
       recordNight(g);
+      g.message = 'Sesi selesai — hasil tercatat di BUKU HASIL.';
     }
   }
 
@@ -266,16 +240,17 @@ export function update(g, dt, input) {
   } else if (g.phase === 'wait') {
     g.waitTimer -= dt;
     if (g.waitTimer <= 0) {
-      setPhase(g, 'bite');
+      g.phase = 'bite';
       g.biteTimer = biteWindow(g);
+      g.message = 'SENTAK SEKARANG!';
     }
   } else if (g.phase === 'bite') {
     g.biteTimer -= dt;
     if (g.biteTimer <= 0) {
-      setPhase(g, 'idle');
+      g.phase = 'idle';
       g.fish = null;
-      g.message = 'Lepas';
-      g.msgTimer = 1.2;
+      g.message = 'Ikan lepas sebelum disentak...';
+      g.msgTimer = 2.2;
     }
   } else if (g.phase === 'reel' && g.fish) {
     const f = g.fish;
@@ -284,31 +259,29 @@ export function update(g, dt, input) {
     f.pullTimer -= dt;
     if (f.pullTimer <= 0) {
       f.pulling = !f.pulling;
-      const pullSpan = mode.id === 'hard' ? [0.6, 1.2] : [0.4, 0.9];
-      const restSpan = mode.id === 'hard' ? [0.4, 0.9] : [0.6, 1.3];
       f.pullTimer = f.pulling
-        ? rngRange(g.rng, pullSpan[0], pullSpan[1])
-        : rngRange(g.rng, restSpan[0], restSpan[1]);
+        ? rngRange(g.rng, 0.4, 0.9)
+        : rngRange(g.rng, 0.6, 1.3);
     }
     const fight = f.fightEff;
     if (input.reel) {
-      g.tension += dt * (16 + fight * 2.0) * mode.tensionMul * (f.pulling ? 1.45 : 1);
-      const speed = (g.gear.reel ? 36 : 27) * mode.reelSpeedMul * (1 - fight * 0.015);
-      f.dist -= dt * speed * (f.pulling ? 0.6 : 1);
+      g.tension += dt * (20 + fight * 2.6) * mode.tensionMul * (f.pulling ? 1.55 : 1);
+      const speed = (g.gear.reel ? 34 : 26) * mode.reelSpeedMul * (1 - fight * 0.02);
+      f.dist -= dt * speed * (f.pulling ? 0.55 : 1);
     } else {
-      g.tension -= dt * 42;
-      f.dist += dt * (f.pulling ? 0.9 + fight * 0.12 : 0.2);
+      g.tension -= dt * 38;
+      f.dist += dt * (f.pulling ? 1.2 + fight * 0.18 : 0.25);
     }
     g.tension = Math.max(0, Math.min(115, g.tension));
     f.dist = Math.max(0, Math.min(100, f.dist));
     if (g.tension >= 100) {
       g.lastReelTime = g.reelTime;
       g.maxReelTime = Math.max(g.maxReelTime, g.reelTime);
-      setPhase(g, 'idle');
+      g.phase = 'idle';
       g.fish = null;
       g.snapFlash = 0.8;
-      g.message = 'Tali putus';
-      g.msgTimer = 1.4;
+      g.message = 'TALI PUTUS! Tegangan terlalu tinggi.';
+      g.msgTimer = 2.4;
     } else if (f.dist <= 0) {
       landCatch(g);
     }
@@ -318,11 +291,10 @@ export function update(g, dt, input) {
 function landCatch(g) {
   const f = g.fish;
   const mode = modeById(g.modeId);
-  const value = fishValue(f.sp, f.weight, mode);
-  const rec = { name: f.sp.name, weight: f.weight, value, depth: f.sp.depth, tier: f.sp.tier };
+  const value = Math.round(f.weight * f.sp.price * mode.valueMul);
+  const rec = { name: f.sp.name, weight: f.weight, value, depth: f.sp.depth };
   g.catches.push(rec);
   const p = g.profile;
-  const placeBefore = placeProgress(p, g.placeId).done;
   const newSpecies = !p.caughtAll.includes(f.sp.name);
   if (newSpecies) p.caughtAll.push(f.sp.name);
   g.caughtSet.add(f.sp.name);
@@ -330,27 +302,21 @@ function landCatch(g) {
   if (isRecord) p.records[f.sp.name] = f.weight;
   g.coins += value;
   p.coins = g.coins;
-  p.totalEarned += value;
-  p.totalCatches += 1;
-  const placeDoneNow = !placeBefore && placeProgress(p, g.placeId).done;
-  if (!p.tamat && gameComplete(p)) {
-    p.tamat = true;
-    g.tamatJustNow = true;
-  }
   g.lastReelTime = g.reelTime;
   g.maxReelTime = Math.max(g.maxReelTime, g.reelTime);
-  g.lastCatch = { ...rec, sp: f.sp, timer: 3.2, isRecord, newSpecies, placeDoneNow };
-  setPhase(g, 'caught');
+  g.lastCatch = { ...rec, sp: f.sp, timer: 3.2, isRecord, newSpecies };
+  g.phase = 'caught';
   g.fish = null;
+  g.message = `DAPAT! ${rec.name} ${rec.weight.toFixed(1)} kg = ${value} koin`;
 }
 
 export function dismissCatch(g) {
-  if (g.phase === 'caught') setPhase(g, 'idle');
+  if (g.phase === 'caught') g.phase = 'idle';
 }
 
 export function buyBait(g, baitId) {
   const b = baitById(baitId);
-  if (g.coins < b.price) return false;
+  if (b.price === 0 || g.coins < b.price) return false;
   g.coins -= b.price;
   g.profile.coins = g.coins;
   g.baitStock[baitId] = (g.baitStock[baitId] || 0) + 3;
@@ -375,8 +341,7 @@ export function resetProfile(g) {
   g.caughtSet = new Set();
   g.catches = [];
   g.screen = 'menu';
-  g.gearOpen = false;
-  setPhase(g, 'idle');
+  g.phase = 'idle';
   g.fish = null;
   g.nightOver = false;
 }
@@ -385,24 +350,23 @@ export function resetProfile(g) {
 export function stageShot(g, shot) {
   const p = g.profile;
   const kakap = SPECIES.find((s) => s.name === 'Kakap Merah');
-  const mode = modeById('medium');
   const seedCatches = [
-    { name: 'Layang', weight: 0.4, value: fishValue(SPECIES[3], 0.4, mode), depth: 0, tier: 0 },
-    { name: 'Kembung', weight: 0.5, value: fishValue(SPECIES[4], 0.5, mode), depth: 0, tier: 1 },
-    { name: 'Tongkol', weight: 1.8, value: fishValue(SPECIES[8], 1.8, mode), depth: 1, tier: 0 },
-    { name: 'Baronang', weight: 0.9, value: fishValue(SPECIES[9], 0.9, mode), depth: 1, tier: 1 },
-    { name: 'Kakap Putih', weight: 2.4, value: fishValue(SPECIES[10], 2.4, mode), depth: 1, tier: 1 },
-    { name: 'Tenggiri', weight: 3.1, value: fishValue(SPECIES[14], 3.1, mode), depth: 1, tier: 2 },
-    { name: 'Kuwe', weight: 2.2, value: fishValue(SPECIES[13], 2.2, mode), depth: 1, tier: 1 },
+    { name: 'Layang', weight: 0.4, value: 28, depth: 0 },
+    { name: 'Kembung', weight: 0.5, value: 43, depth: 0 },
+    { name: 'Tongkol', weight: 1.8, value: 198, depth: 1 },
+    { name: 'Baronang', weight: 0.9, value: 117, depth: 1 },
+    { name: 'Kakap Putih', weight: 2.4, value: 360, depth: 1 },
+    { name: 'Tenggiri', weight: 3.1, value: 527, depth: 1 },
+    { name: 'Kuwe', weight: 2.2, value: 319, depth: 1 },
   ];
-  p.coins = 64;
+  p.coins = 1336;
   p.gear = { senar: true };
   p.baitStock = { teri: 99, udang: 5, cumi: 4, kembung: 2 };
   p.nightCount = 3;
   p.nights = [
-    { n: 1, place: 'BAGAN MALAM', mode: 'MEDIUM', count: 9, coins: 48, best: 'Tenggiri 3.1 kg' },
-    { n: 2, place: 'DANAU VULKANIK', mode: 'EASY', count: 11, coins: 36, best: 'Gurame 2.4 kg' },
-    { n: 3, place: 'BAGAN MALAM', mode: 'MEDIUM', count: 8, coins: 82, best: 'Kakap Merah 4.2 kg' },
+    { n: 1, place: 'BAGAN MALAM', mode: 'MEDIUM', count: 9, coins: 1840, best: 'Tenggiri 3.1 kg' },
+    { n: 2, place: 'DANAU VULKANIK', mode: 'EASY', count: 11, coins: 1320, best: 'Gurame 2.4 kg' },
+    { n: 3, place: 'BAGAN MALAM', mode: 'MEDIUM', count: 8, coins: 2516, best: 'Kakap Merah 4.2 kg' },
   ];
   p.records = {
     'Kakap Merah': 4.2, 'Kerapu Macan': 5.6, 'Tenggiri': 3.1, 'Kakap Putih': 2.4,
@@ -410,8 +374,6 @@ export function stageShot(g, shot) {
     'Kuwe': 2.2, 'Baronang': 0.9, 'Mujair': 0.8, 'Nila Merah': 1.1, 'Layang': 0.4,
   };
   p.caughtAll = Object.keys(p.records);
-  p.totalEarned = 166;
-  p.totalCatches = 28;
   g.coins = p.coins;
   g.gear = p.gear;
   g.baitStock = p.baitStock;
@@ -424,40 +386,33 @@ export function stageShot(g, shot) {
   if (shot === 'cover') {
     g.screen = 'play';
     g.depth = 2; g.baitId = 'cumi';
-    setPhase(g, 'reel');
-    g.phaseT = 0.45;
-    g.fish = { sp: kakap, weight: 4.2, dist: 11, fightEff: 7, pullTimer: 0.8, pulling: true };
+    g.phase = 'reel';
+    g.fish = { sp: kakap, weight: 4.2, dist: 16, fightEff: 7, pullTimer: 0.8, pulling: true };
     g.tension = 58;
     g.reeling = true;
+    g.message = 'KAKAP MERAH melawan! Jaga jarum di zona hijau!';
   } else if (shot === 'menu') {
     g.screen = 'menu';
   } else if (shot === 'place') {
     g.screen = 'place';
   } else if (shot === 'book') {
     g.screen = 'book';
-    g.bookPlace = 'bagan';
     g.returnTo = 'menu';
-    g.catches.push({ name: 'Kakap Merah', weight: 4.2, value: fishValue(kakap, 4.2, mode), depth: 2, tier: 2 });
+    g.catches.push({ name: 'Kakap Merah', weight: 4.2, value: 924, depth: 2 });
   } else if (shot === 'bagan' || shot === 'danau' || shot === 'muara') {
+    // per-place camera checks: mid-wait, a fish closing on the bait
     g.placeId = shot;
     g.screen = 'play';
-    setPhase(g, 'wait');
-    g.phaseT = 1.1;
+    g.phase = 'wait';
     g.depth = 1;
     g.baitId = 'udang';
     g.clock = placeById(shot).session.start + 95;
     const pool = speciesOfPlace(shot).filter((s) => s.depth === 1);
     const sp = pool[Math.min(2, pool.length - 1)];
     g.fish = { sp, weight: Math.round(((sp.wMin + sp.wMax) / 2) * 10) / 10, dist: 40, fightEff: sp.fight, pullTimer: 0.8, pulling: false };
-  } else if (shot === 'cast') {
-    g.screen = 'play';
-    g.depth = 2; g.baitId = 'cumi';
-    setPhase(g, 'wait');
-    g.phaseT = 0.22;
-    g.castPower = 82;
-    g.fish = { sp: kakap, weight: 4.2, dist: 40, fightEff: 7, pullTimer: 0.8, pulling: false };
+    g.message = 'Menunggu ikan mendekat...';
   }
   return g;
 }
 
-export { TIERS };
+export { rngInt };

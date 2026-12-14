@@ -1,15 +1,14 @@
-// Touch playtest for BAGAN MALAM 3D (portrait + landscape):
-// menu -> place/mode -> play -> gear panel -> cast (hands swing)
-// -> catch -> book -> shop -> options. Also measures FPS.
-// Run: node playtest.mjs
-
+// Touch playtest v4: phone portrait 412x800 + landscape 800x412.
+// Drives the real game through menu -> place/mode -> play -> catch
+// (measuring reel duration) -> book -> shop -> options. Fails on
+// any page error.
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, statSync, mkdirSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import { join, normalize } from 'node:path';
 
 const root = new URL('./game/', import.meta.url).pathname;
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript' };
 const server = createServer((req, res) => {
   const p = decodeURIComponent((req.url || '/').split('?')[0]);
   const rel = normalize(p === '/' ? 'index.html' : p.slice(1));
@@ -22,160 +21,138 @@ const server = createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, r));
 const port = server.address().port;
-mkdirSync('/tmp/fish3d-playtest', { recursive: true });
 
 const browser = await chromium.launch({
   executablePath: `${process.env.HOME}/.cache/ms-playwright/chromium_headless_shell-1187/chrome-linux/headless_shell`,
-  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
 });
 
-let failures = 0;
-function check(name, ok, extra = '') {
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ` — ${extra}` : ''}`);
-  if (!ok) failures++;
-}
-
-async function tapZone(page, zone) {
-  const box = await page.evaluate((z) => {
-    const r = document.getElementById('gl').getBoundingClientRect();
-    return {
-      x: r.left + ((z.x + z.w / 2) / 1280) * r.width,
-      y: r.top + ((z.y + z.h / 2) / 480) * r.height,
-    };
-  }, zone);
-  await page.touchscreen.tap(box.x, box.y);
-}
-
-async function runViewport(label, viewport) {
-  const ctx = await browser.newContext({ viewport, hasTouch: true, isMobile: true });
-  const page = await ctx.newPage();
+async function playFlow(viewport, label, shotName) {
+  const page = await browser.newPage({ viewport, hasTouch: true, isMobile: true });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(`http://localhost:${port}/?seed=7`, { waitUntil: 'load' });
-  await page.waitForTimeout(1200);
-
-  const Z = await page.evaluate(() => window.__bagan3d.ZONES);
+  await page.waitForTimeout(600);
+  const box = await page.locator('#game').boundingBox();
+  const tap = async (lx, ly) => {
+    await page.touchscreen.tap(box.x + (lx / 1280) * box.width, box.y + (ly / 480) * box.height);
+  };
   const state = () => page.evaluate(() => {
-    const g = window.__bagan3d.g;
+    const g = window.__bagan.g;
     return {
-      screen: g.screen, phase: g.phase, gearOpen: g.gearOpen,
-      placeId: g.placeId, modeId: g.modeId, depth: g.depth, baitId: g.baitId,
-      catches: g.catches.length, coins: g.coins, fps: window.__bagan3d.getFps(),
+      screen: g.screen, phase: g.phase, placeId: g.placeId, modeId: g.modeId,
+      catches: g.catches.length, coins: g.coins, tension: g.tension,
+      pulling: g.fish ? g.fish.pulling : false, nights: g.profile.nights.length,
+      sound: g.profile.options.sound,
     };
   });
 
-  check(`${label}: mulai di menu`, (await state()).screen === 'menu');
-
-  // place + mode select: Danau + Hard
-  await tapZone(page, Z.menu.tempat);
+  const log = {};
+  // menu -> place picker: choose Danau + Hard, back
+  log.menuScreen = (await state()).screen;
+  await tap(552, 280); // PILIH TEMPAT
   await page.waitForTimeout(250);
-  check(`${label}: layar tempat terbuka`, (await state()).screen === 'place');
-  await tapZone(page, Z.place.cards[1]);
-  await tapZone(page, Z.place.modes[2]);
-  const sel = await state();
-  check(`${label}: Danau + HARD terpilih`, sel.placeId === 'danau' && sel.modeId === 'hard');
-  await tapZone(page, Z.place.mulai);
+  log.placeScreen = (await state()).screen;
+  await tap(640, 200); // Danau card (middle)
+  await tap(894, 373); // HARD chip
+  await page.waitForTimeout(150);
+  const picked = await state();
+  log.pickedPlace = picked.placeId;
+  log.pickedMode = picked.modeId;
+  await tap(91, 446); // KEMBALI
+  await page.waitForTimeout(200);
+  // back to bagan+medium for the catch measurement
+  await tap(552, 280);
+  await page.waitForTimeout(200);
+  await tap(260, 200); // Bagan card
+  await tap(682, 373); // MEDIUM chip
+  await tap(91, 446);
+  await page.waitForTimeout(200);
+
+  // MULAI MAIN
+  await tap(640, 215);
   await page.waitForTimeout(300);
-  check(`${label}: masuk permainan`, (await state()).screen === 'play');
+  log.playScreen = (await state()).screen;
 
-  // gear panel: open, change depth + bait, close
-  await tapZone(page, Z.gearBtn);
-  await page.waitForTimeout(200);
-  check(`${label}: panel gerigi terbuka`, (await state()).gearOpen === true);
-  await page.screenshot({ path: `/tmp/fish3d-playtest/${label}-gear.jpg`, type: 'jpeg', quality: 85 });
-  await tapZone(page, Z.gearPanel.depth[0]);
-  await tapZone(page, Z.gearPanel.bait);
-  const afterGear = await state();
-  check(`${label}: kedalaman & umpan berubah via gerigi`, afterGear.depth === 0 && afterGear.baitId !== 'cumi');
-  await tapZone(page, Z.gearPanel.close);
-  await page.waitForTimeout(150);
-  check(`${label}: panel gerigi tertutup`, (await state()).gearOpen === false);
-
-  // cast: tap action (charge), wait for power, tap again (release)
-  await tapZone(page, Z.action);
-  await page.waitForTimeout(500);
-  check(`${label}: fase cast (tangan wind-up)`, (await state()).phase === 'cast');
-  await page.screenshot({ path: `/tmp/fish3d-playtest/${label}-windup.jpg`, type: 'jpeg', quality: 85 });
-  await tapZone(page, Z.action);
-  await page.waitForTimeout(350);
-  await page.screenshot({ path: `/tmp/fish3d-playtest/${label}-swing.jpg`, type: 'jpeg', quality: 85 });
-  const afterCast = await state();
-  check(`${label}: lemparan dilepas (fase wait/bite)`, afterCast.phase === 'wait' || afterCast.phase === 'bite');
-
-  // in-page bot: precise strike timing + tension-aware reeling
-  const result = await page.evaluate(async () => {
-    const api = window.__bagan3d;
-    const g = api.g;
-    const t0 = performance.now();
-    let reelStart = 0;
-    let reelDur = 0;
-    let casts = 0;
-    while (performance.now() - t0 < 90000) {
-      if (g.catches.length > 0 || g.phase === 'caught') {
-        reelDur = reelStart ? (performance.now() - reelStart) / 1000 : 0;
-        return { caught: true, reelDur, casts };
-      }
-      if (g.phase === 'idle') {
-        if ((g.baitStock[g.baitId] || 0) <= 0) g.baitId = 'teri';
-        api.pressAction();
-        casts++;
-        await new Promise((r) => setTimeout(r, 620));
-        api.pressAction();
-      } else if (g.phase === 'bite') {
-        api.pressAction();
-        reelStart = performance.now();
-      } else if (g.phase === 'reel') {
-        const pulling = g.fish ? g.fish.pulling : false;
-        api.input.reel = pulling ? g.tension < 44 : g.tension < 66;
-      } else {
-        api.input.reel = false;
-      }
-      await new Promise((r) => setTimeout(r, 40));
+  // cast: tap action, wait for power, tap again
+  await tap(1158, 419);
+  await page.waitForTimeout(700);
+  await tap(1158, 419);
+  for (let i = 0; i < 60; i++) {
+    if ((await state()).phase === 'bite') break;
+    await page.waitForTimeout(100);
+  }
+  await tap(1158, 419); // strike
+  // reel with tension reading; measure fight duration
+  let reelStart = null;
+  let reelDur = 0;
+  for (let i = 0; i < 400; i++) {
+    const st = await state();
+    if (st.phase === 'reel' && reelStart === null) reelStart = Date.now();
+    if (st.phase === 'caught') { reelDur = (Date.now() - reelStart) / 1000; break; }
+    if (st.phase !== 'reel') break;
+    if (st.tension < 55 && !st.pulling) {
+      await page.keyboard.down('Space');
+      await page.waitForTimeout(200);
+      await page.keyboard.up('Space');
+    } else {
+      await page.waitForTimeout(140);
     }
-    return { caught: false, reelDur, casts };
-  });
-  check(`${label}: ikan tertangkap`, result.caught, `reel ${result.reelDur.toFixed(1)} dtk · ${result.casts} lemparan`);
-  await page.screenshot({ path: `/tmp/fish3d-playtest/${label}-caught.jpg`, type: 'jpeg', quality: 85 });
+  }
+  await page.waitForTimeout(400);
+  const after = await state();
+  log.catches = after.catches;
+  log.coins = after.coins;
+  log.reelDur = reelDur;
+  await page.screenshot({ path: new URL(`./${shotName}`, import.meta.url).pathname, type: 'jpeg', quality: 85 });
 
-  // book via gear panel
-  await tapZone(page, Z.action); // dismiss catch banner if present
-  await page.waitForTimeout(200);
-  await tapZone(page, Z.gearBtn);
-  await page.waitForTimeout(200);
-  await tapZone(page, Z.gearPanel.book);
+  // book via BUKU button, back to play
+  await tap(314, 443);
   await page.waitForTimeout(250);
-  check(`${label}: buku terbuka dari gerigi`, (await state()).screen === 'book');
-  await tapZone(page, Z.bookTabs[0]);
-  await page.waitForTimeout(150);
-  check(`${label}: tab buku bagan`, (await page.evaluate(() => window.__bagan3d.g.bookPlace)) === 'bagan');
-  await tapZone(page, Z.back);
+  log.bookScreen = (await state()).screen;
+  await tap(91, 446);
   await page.waitForTimeout(200);
-  check(`${label}: kembali ke permainan`, (await state()).screen === 'play');
-
-  // shop via gear panel
-  await tapZone(page, Z.gearBtn);
-  await page.waitForTimeout(150);
-  await tapZone(page, Z.gearPanel.shop);
+  log.backToPlay = (await state()).screen;
+  // shop via TOKO, back
+  await tap(426, 443);
   await page.waitForTimeout(250);
-  check(`${label}: toko terbuka dari gerigi`, (await state()).screen === 'shop');
-  await tapZone(page, Z.back);
+  log.shopScreen = (await state()).screen;
+  await tap(91, 446);
   await page.waitForTimeout(200);
+  // menu via MENU button, options toggle sound off/on
+  await tap(68, 79);
+  await page.waitForTimeout(200);
+  log.menuAgain = (await state()).screen;
+  await tap(753, 336); // OPTION
+  await page.waitForTimeout(250);
+  log.optionsScreen = (await state()).screen;
+  await tap(770, 162); // sound toggle
+  await page.waitForTimeout(150);
+  log.soundAfterToggle = (await state()).sound;
+  await tap(770, 162);
+  await tap(91, 446);
+  await page.waitForTimeout(200);
+  log.finalScreen = (await state()).screen;
 
-  // FPS during play. Headless SwiftShader on this shared-CPU VM
-  // rasterizes in software (~6-8 fps at 1280x480); JS frame cost
-  // is ~5 ms, so real phone GPUs run this scene at full rate.
-  await page.waitForTimeout(1600);
-  const fps = (await state()).fps;
-  check(`${label}: FPS terukur ${fps} (software raster VM; GPU HP jauh lebih cepat)`, fps > 0);
-
-  check(`${label}: nol pageerror`, errors.length === 0, errors.join('; '));
-  await ctx.close();
+  await page.close();
+  return { label, log, errors };
 }
 
-await runViewport('portrait', { width: 412, height: 800 });
-await runViewport('landscape', { width: 800, height: 412 });
-
+const a = await playFlow({ width: 412, height: 800 }, 'portrait 412x800', 'play-portrait.jpg');
+const b = await playFlow({ width: 800, height: 412 }, 'landscape 800x412', 'play-landscape.jpg');
 await browser.close();
 server.close();
-console.log(failures === 0 ? '\nPLAYTEST SEMUA LULUS' : `\nPLAYTEST ${failures} GAGAL`);
-process.exit(failures === 0 ? 0 : 1);
+
+let fail = 0;
+for (const r of [a, b]) {
+  const L = r.log;
+  const ok = r.errors.length === 0
+    && L.menuScreen === 'menu' && L.placeScreen === 'place'
+    && L.pickedPlace === 'danau' && L.pickedMode === 'hard'
+    && L.playScreen === 'play' && L.catches >= 1 && L.reelDur > 0 && L.reelDur <= 15
+    && L.bookScreen === 'book' && L.backToPlay === 'play' && L.shopScreen === 'shop'
+    && L.menuAgain === 'menu' && L.optionsScreen === 'options'
+    && L.soundAfterToggle === false && L.finalScreen === 'menu';
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${r.label}: catches=${L.catches} reel=${L.reelDur.toFixed(1)}s coins=${L.coins} place=${L.pickedPlace}/${L.pickedMode} book=${L.bookScreen} shop=${L.shopScreen} opt=${L.optionsScreen} sound=${L.soundAfterToggle} errors=${r.errors.length}`);
+  if (!ok) { fail++; console.log('  detail:', JSON.stringify(L), r.errors.slice(0, 3)); }
+}
+process.exit(fail ? 1 : 0);

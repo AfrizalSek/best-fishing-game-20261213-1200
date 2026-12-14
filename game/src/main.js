@@ -1,21 +1,19 @@
-// BAGAN MALAM 3D — entry point.
-// WebGL scene (scene3d.js) + 2D overlay UI (ui.js), fixed-timestep
-// simulation, touch/keyboard input, tiny WebAudio sfx, profile
-// save. rAF is scheduled BEFORE drawing and every frame is
-// try/caught so one bad frame can never freeze the game.
+// BAGAN MALAM v4 entry point — canvas loop, screen routing,
+// touch/keyboard input, tiny WebAudio sfx, vibration, profile save.
+// rAF is scheduled BEFORE drawing and every frame is try/caught, so a
+// single bad draw can never freeze the game (roguelike freeze lesson).
 
 import {
   newGame, newProfile, update, startCast, releaseCast, strike, dismissCatch,
   buyBait, buyGear, stageShot, startNight, openScreen, closeScreen, toMenu, resetProfile,
 } from './state.js';
-import { createScene, VIEW_W, VIEW_H } from './scene3d.js';
-import { drawUI, ZONES } from './ui.js';
-import { BAITS, placeById } from './species.js';
+import { render, W, H, ZONES } from './render.js';
+import { BAITS } from './species.js';
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') || 7);
 const shot = params.get('shot');
-const SAVE_KEY = 'baganmalam-3d-profile';
+const SAVE_KEY = 'baganmalam-v4-profile';
 
 function loadProfile() {
   if (shot) return newProfile();
@@ -44,34 +42,25 @@ function saveProfile() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(g.profile));
   } catch {
-    // storage unavailable — game still plays
+    // storage unavailable (private mode etc.) — game still plays
   }
 }
 
 const g = newGame(seed, loadProfile());
 if (shot) stageShot(g, shot);
 
-const stage = document.getElementById('stage');
-const glCanvas = document.getElementById('gl');
-const uiCanvas = document.getElementById('ui');
-const uiCtx = uiCanvas.getContext('2d');
-const view = createScene(glCanvas, { antialias: params.get('aa') !== '0' });
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
 
-function fitStage() {
-  const scale = Math.min(innerWidth / VIEW_W, innerHeight / VIEW_H);
-  const w = Math.floor(VIEW_W * scale);
-  const h = Math.floor(VIEW_H * scale);
-  stage.style.width = `${w}px`;
-  stage.style.height = `${h}px`;
-  for (const c of [glCanvas, uiCanvas]) {
-    c.style.width = `${w}px`;
-    c.style.height = `${h}px`;
-  }
+function fitCanvas() {
+  const scale = Math.min(innerWidth / W, innerHeight / H);
+  canvas.style.width = `${Math.floor(W * scale)}px`;
+  canvas.style.height = `${Math.floor(H * scale)}px`;
 }
-addEventListener('resize', fitStage);
-fitStage();
+addEventListener('resize', fitCanvas);
+fitCanvas();
 
-// --- tiny WebAudio sfx ---------------------------------------------------------
+// --- tiny WebAudio sfx (no external files) ---------------------------------
 let audioCtx = null;
 function ensureAudio() {
   if (shot || audioCtx) return;
@@ -95,7 +84,7 @@ function tone(freqFrom, freqTo, dur, type = 'sine', vol = 0.18, delay = 0) {
     osc.connect(gain).connect(audioCtx.destination);
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
-  } catch { /* best-effort */ }
+  } catch { /* audio is best-effort */ }
 }
 function noiseBurst(dur = 0.25, freq = 900, vol = 0.12) {
   if (!audioCtx || !g.profile.options.sound) return;
@@ -133,14 +122,16 @@ const sfx = {
   tap: () => tone(600, 600, 0.05, 'triangle', 0.08),
 };
 
-// --- input ---------------------------------------------------------------------
+// --- input -------------------------------------------------------------------
 const input = { reel: false };
+let last = performance.now();
+let t = shot ? 2.35 : 0;
 
 function toLogical(ev) {
-  const r = glCanvas.getBoundingClientRect();
+  const r = canvas.getBoundingClientRect();
   return {
-    x: ((ev.clientX - r.left) / r.width) * VIEW_W,
-    y: ((ev.clientY - r.top) / r.height) * VIEW_H,
+    x: ((ev.clientX - r.left) / r.width) * W,
+    y: ((ev.clientY - r.top) / r.height) * H,
   };
 }
 
@@ -149,7 +140,8 @@ function inZone(p, z) {
 }
 
 function pressAction() {
-  if (g.screen !== 'play' || g.nightOver || g.gearOpen) return;
+  if (g.screen !== 'play') return;
+  if (g.nightOver) return;
   if (g.phase === 'idle') startCast(g);
   else if (g.phase === 'cast') { releaseCast(g); sfx.cast(); }
   else if (g.phase === 'bite') strike(g);
@@ -168,7 +160,6 @@ function handleTap(p) {
   if (g.screen === 'place') {
     for (const z of ZONES.place.cards) if (inZone(p, z)) { g.placeId = z.id; sfx.tap(); return; }
     for (const z of ZONES.place.modes) if (inZone(p, z)) { g.modeId = z.id; sfx.tap(); return; }
-    if (inZone(p, ZONES.place.mulai)) { startNight(g); sfx.tap(); return; }
     if (inZone(p, ZONES.back)) { g.screen = 'menu'; sfx.tap(); }
     return;
   }
@@ -179,7 +170,6 @@ function handleTap(p) {
     return;
   }
   if (g.screen === 'book') {
-    for (const z of ZONES.bookTabs) if (inZone(p, z)) { g.bookPlace = z.id; sfx.tap(); return; }
     if (inZone(p, ZONES.back)) { closeScreen(g); sfx.tap(); }
     return;
   }
@@ -198,31 +188,24 @@ function handleTap(p) {
     if (inZone(p, ZONES.nightMenu)) { toMenu(g); saveProfile(); sfx.tap(); return; }
     return;
   }
-  if (inZone(p, ZONES.gearBtn)) { g.gearOpen = !g.gearOpen; sfx.tap(); return; }
-  if (g.gearOpen) {
-    const gp = ZONES.gearPanel;
-    if (inZone(p, gp.close)) { g.gearOpen = false; sfx.tap(); return; }
-    for (const z of gp.depth) {
-      if (inZone(p, z)) { if (g.phase === 'idle') g.depth = z.id; sfx.tap(); return; }
+  if (inZone(p, ZONES.menuBtn)) { toMenu(g); saveProfile(); sfx.tap(); return; }
+  for (const z of ZONES.depth) {
+    if (inZone(p, z)) { if (g.phase === 'idle') g.depth = z.id; return; }
+  }
+  if (inZone(p, ZONES.bait)) {
+    if (g.phase === 'idle') {
+      const i = BAITS.findIndex((b) => b.id === g.baitId);
+      g.baitId = BAITS[(i + 1) % BAITS.length].id;
     }
-    if (inZone(p, gp.bait)) {
-      if (g.phase === 'idle') {
-        const i = BAITS.findIndex((b) => b.id === g.baitId);
-        g.baitId = BAITS[(i + 1) % BAITS.length].id;
-      }
-      sfx.tap();
-      return;
-    }
-    if (inZone(p, gp.book)) { g.gearOpen = false; openScreen(g, 'book'); sfx.tap(); return; }
-    if (inZone(p, gp.shop)) { g.gearOpen = false; openScreen(g, 'shop'); sfx.tap(); return; }
-    if (inZone(p, gp.menu)) { toMenu(g); saveProfile(); sfx.tap(); return; }
     return;
   }
+  if (inZone(p, ZONES.log)) { openScreen(g, 'book'); sfx.tap(); return; }
+  if (inZone(p, ZONES.shop)) { openScreen(g, 'shop'); sfx.tap(); return; }
   if (inZone(p, ZONES.action)) { pressAction(); return; }
   pressAction();
 }
 
-glCanvas.addEventListener('pointerdown', (ev) => {
+canvas.addEventListener('pointerdown', (ev) => {
   ev.preventDefault();
   ensureAudio();
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
@@ -230,7 +213,7 @@ glCanvas.addEventListener('pointerdown', (ev) => {
   handleTap(toLogical(ev));
 });
 addEventListener('pointerup', () => { input.reel = false; });
-glCanvas.addEventListener('pointerleave', () => { input.reel = false; });
+canvas.addEventListener('pointerleave', () => { input.reel = false; });
 
 addEventListener('keydown', (ev) => {
   if (ev.repeat) return;
@@ -243,13 +226,13 @@ addEventListener('keydown', (ev) => {
   } else if (ev.code === 'Digit1') g.depth = 0;
   else if (ev.code === 'Digit2') g.depth = 1;
   else if (ev.code === 'Digit3') g.depth = 2;
-  else if (ev.code === 'KeyG' && g.screen === 'play') g.gearOpen = !g.gearOpen;
   else if (ev.code === 'KeyB' && g.screen === 'play') {
     const i = BAITS.findIndex((b) => b.id === g.baitId);
     g.baitId = BAITS[(i + 1) % BAITS.length].id;
-  } else if (ev.code === 'Escape') {
-    if (g.gearOpen) g.gearOpen = false;
-    else if (g.screen === 'play') toMenu(g);
+  } else if (ev.code === 'KeyL') { if (g.screen === 'play') openScreen(g, 'book'); else if (g.screen === 'book') closeScreen(g); }
+  else if (ev.code === 'KeyT') { if (g.screen === 'play' || g.screen === 'menu') openScreen(g, 'shop'); else if (g.screen === 'shop') closeScreen(g); }
+  else if (ev.code === 'Escape') {
+    if (g.screen === 'play') toMenu(g);
     else if (g.screen !== 'menu') closeScreen(g);
     saveProfile();
   }
@@ -258,73 +241,52 @@ addEventListener('keyup', (ev) => {
   if (ev.code === 'Space' || ev.code === 'Enter') input.reel = false;
 });
 
-// --- fixed-timestep loop ---------------------------------------------------------
-const STEP = 1 / 60;
-let last = performance.now();
-let acc = 0;
-let t = shot ? 2.35 : 0;
+// --- frame loop with phase-transition sfx -------------------------------------
 let prevPhase = g.phase;
+let prevCatches = g.catches.length;
 let clickTimer = 0;
 let plopTimer = -1;
 let savedNightOver = false;
-let fpsFrames = 0;
-let fpsTime = 0;
-let fps = 0;
 
 function frame(now) {
   requestAnimationFrame(frame);
   try {
-    const frameDt = Math.min(0.25, (now - last) / 1000);
+    const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    fpsFrames++;
-    fpsTime += frameDt;
-    if (fpsTime >= 1) {
-      fps = Math.round(fpsFrames / fpsTime);
-      fpsFrames = 0;
-      fpsTime = 0;
-    }
     if (!shot) {
-      acc += frameDt;
-      let guard = 0;
-      while (acc >= STEP && guard < 8) {
-        update(g, STEP, input);
-        t += STEP;
-        acc -= STEP;
-        guard++;
-      }
+      t += dt;
+      update(g, dt, input);
       if (g.phase === 'caught' && g.lastCatch) {
-        g.lastCatch.timer -= frameDt;
+        g.lastCatch.timer -= dt;
         if (g.lastCatch.timer <= 0) dismissCatch(g);
       }
+      // phase transition sounds + saves
       if (g.phase !== prevPhase) {
         if (g.phase === 'bite') sfx.bite();
-        if (g.phase === 'wait') plopTimer = 0.8;
+        if (g.phase === 'wait') plopTimer = 0.85;
         if (g.phase === 'caught') { sfx.splash(); sfx.caught(); saveProfile(); }
         if (prevPhase === 'reel' && g.phase === 'idle' && g.snapFlash > 0) sfx.snap();
         prevPhase = g.phase;
       }
       if (plopTimer > 0) {
-        plopTimer -= frameDt;
+        plopTimer -= dt;
         if (plopTimer <= 0) sfx.plop();
       }
       if (g.phase === 'reel' && input.reel) {
-        clickTimer -= frameDt;
+        clickTimer -= dt;
         if (clickTimer <= 0) { sfx.click(); clickTimer = 0.09; }
       }
+      if (g.catches.length !== prevCatches) prevCatches = g.catches.length;
       if (g.nightOver && g.nightRecorded && !savedNightOver) { savedNightOver = true; saveProfile(); }
       if (!g.nightOver) savedNightOver = false;
     }
-    view.render(g, t, placeById(g.placeId));
-    drawUI(uiCtx, g, t);
+    render(ctx, g, t);
   } catch (err) {
+    // Never let one bad frame kill the loop.
     console.error('frame error', err);
   }
 }
 requestAnimationFrame(frame);
 
 // Exposed for automated playtests.
-window.__bagan3d = {
-  g, input, view, drawUI, uiCtx, update, pressAction, startCast, releaseCast, strike, startNight, ZONES,
-  getFps: () => fps,
-  getT: () => t,
-};
+window.__bagan = { g, pressAction, startCast, releaseCast, strike, startNight, ZONES };

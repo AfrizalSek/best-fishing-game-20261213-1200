@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>BAGAN MALAM: 48 Ikan · 3 Tempat · 3 Mode</title>
+<title>BAGAN MALAM: 24 Ikan · 3 Kedalaman · 4 Umpan · 6 Alat</title>
 <style>
   html, body {
     margin: 0; padding: 0; height: 100%;
@@ -14,25 +14,16 @@
     touch-action: none;
     -webkit-user-select: none; user-select: none;
   }
-  #stage {
-    position: relative;
+  #game {
+    display: block;
     border-radius: 8px;
     box-shadow: 0 0 42px rgba(255, 180, 60, 0.22);
     background: #0a2c4e;
   }
-  #gl, #ui {
-    position: absolute;
-    left: 0; top: 0;
-    display: block;
-  }
-  #ui { pointer-events: none; }
 </style>
 </head>
 <body>
-<div id="stage">
-  <canvas id="gl" width="1280" height="480"></canvas>
-  <canvas id="ui" width="1280" height="480"></canvas>
-</div>
+<canvas id="game" width="1280" height="480"></canvas>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

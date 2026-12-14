@@ -1,9 +1,7 @@
 // Takes the 4 staged screenshots at exactly 1280x480 with Playwright.
-// WebGL renders through SwiftShader headless; the staged state and
-// fixed clock make every run produce the same pixels.
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, statSync, mkdirSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import { join, normalize } from 'node:path';
 
 const root = new URL('./game/', import.meta.url).pathname;
@@ -22,17 +20,15 @@ await new Promise((r) => server.listen(0, r));
 const port = server.address().port;
 
 const shots = JSON.parse(readFileSync(new URL('./shots.json', import.meta.url), 'utf8'));
-mkdirSync(new URL('./screenshots/', import.meta.url).pathname, { recursive: true });
 const browser = await chromium.launch({
   executablePath: `${process.env.HOME}/.cache/ms-playwright/chromium_headless_shell-1187/chrome-linux/headless_shell`,
-  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 480 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 for (const s of shots) {
   await page.goto(`http://localhost:${port}/${s.query}`, { waitUntil: 'load' });
-  await page.waitForTimeout(1400);
+  await page.waitForTimeout(900);
   await page.screenshot({ path: new URL(`./screenshots/${s.name}`, import.meta.url).pathname, type: 'jpeg', quality: 88 });
   console.log('shot', s.name);
 }

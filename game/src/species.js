@@ -1,153 +1,129 @@
-// BAGAN MALAM 3D — 48 species across 3 places, rarity tiers,
-// scarce-coin economy (Ahmad: koin sulit didapat, toko masuk akal).
-//
-// tier: 0 Umum · 1 Langka · 2 Super Langka · 3 Legenda.
-// Higher tiers spawn far less often and roll heavier weights.
-// price: base value per kg before COIN_RATE scaling in state.js.
-// body recipe for the 3D fish builder: len/hgt shape factors,
-// pattern drives fin/spot/stripe detail, c1 belly / c2 back colors.
-
-export const TIERS = [
-  { id: 0, name: 'Umum', stars: 1, color: '#b8c8d0', spawn: 100, weightMul: 1.0 },
-  { id: 1, name: 'Langka', stars: 2, color: '#7fd08a', spawn: 16, weightMul: 1.15 },
-  { id: 2, name: 'Super Langka', stars: 3, color: '#6ab8ff', spawn: 2.6, weightMul: 1.35 },
-  { id: 3, name: 'Legenda', stars: 4, color: '#ffc94d', spawn: 0.3, weightMul: 1.6 },
-];
-
-export function tierOf(sp) {
-  return TIERS[sp.tier];
-}
+// The 24 local sea species of BAGAN MALAM.
+// depth: 0 permukaan, 1 tengah, 2 dalam. bait: preferred bait id.
+// fight: 1 (jinak) .. 10 (liar). price: koin per kg.
+// body: drawing recipe — len (body length factor), hgt (height factor),
+// pattern: 'stripe' | 'spot' | 'band' | 'plain' | 'fin'
 
 export const DEPTHS = [
-  { id: 0, name: 'Permukaan' },
-  { id: 1, name: 'Tengah' },
-  { id: 2, name: 'Dalam' },
+  { id: 0, name: 'Permukaan', note: 'ikan kecil bergerombol di cahaya' },
+  { id: 1, name: 'Tengah', note: 'ikan buruan sedang' },
+  { id: 2, name: 'Dalam', note: 'raksasa karang & laut dalam' },
 ];
 
-// Bait prices are per pack of 3, shown on the shop buy buttons.
-// Coins are scarce: basic bait is cheap but still felt, premium
-// bait is a real investment (Ahmad: harga umpan tampil jelas).
 export const BAITS = [
-  { id: 'teri', name: 'Ikan Teri', price: 3, note: 'umpan dasar' },
-  { id: 'udang', name: 'Udang Kecil', price: 8, note: 'favorit ikan tengah' },
-  { id: 'cumi', name: 'Cumi Potong', price: 18, note: 'menarik ikan dalam' },
-  { id: 'kembung', name: 'Kembung Segar', price: 32, note: 'umpan raksasa' },
+  { id: 'teri', name: 'Ikan Teri', price: 0, note: 'umpan dasar, semua ikan mau' },
+  { id: 'udang', name: 'Udang Kecil', price: 15, note: 'favorit ikan tengah' },
+  { id: 'cumi', name: 'Cumi Potong', price: 30, note: 'menarik ikan dalam' },
+  { id: 'kembung', name: 'Kembung Segar', price: 50, note: 'umpan raksasa' },
 ];
 
-// Gear prices lowered by 500 each (Ahmad: jangan mahal-mahal).
-// The priciest rod still takes several sessions at ~480 coins.
 export const GEAR = [
-  { id: 'ember', name: 'Ember Besar', price: 200, note: 'target sesi +bonus 20%' },
-  { id: 'senar', name: 'Senar Kuat', price: 500, note: 'zona aman tegangan +30%' },
-  { id: 'lampu', name: 'Lampu Terang', price: 800, note: 'ikan datang lebih cepat' },
-  { id: 'kail', name: 'Kail Baja', price: 1000, note: 'jendela sentak lebih lebar' },
-  { id: 'reel', name: 'Reel Cepat', price: 1200, note: 'gulung 40% lebih cepat' },
-  { id: 'joran', name: 'Joran Panjang', price: 1700, note: 'ikan langka lebih sering' },
+  { id: 'senar', name: 'Senar Kuat', price: 120, note: 'zona aman tegangan +30%' },
+  { id: 'reel', name: 'Reel Cepat', price: 180, note: 'gulung 40% lebih cepat' },
+  { id: 'lampu', name: 'Lampu Terang', price: 150, note: 'ikan datang lebih cepat' },
+  { id: 'joran', name: 'Joran Panjang', price: 220, note: 'ikan dalam lebih sering' },
+  { id: 'kail', name: 'Kail Baja', price: 160, note: 'jendela sentak lebih lebar' },
+  { id: 'ember', name: 'Ember Besar', price: 90, note: 'target harian +bonus 20%' },
 ];
 
-function sp(name, depth, bait, wMin, wMax, price, fight, tier, c1, c2, len, hgt, pattern) {
-  return { name, depth, bait, wMin, wMax, price, fight, tier, c1, c2, len, hgt, pattern };
-}
-
-// --- Bagan Laut (malam) -----------------------------------------------------
 export const SPECIES = [
-  sp('Teri Nasi', 0, 'teri', 0.02, 0.08, 40, 1, 0, '#cfd8dc', '#78909c', 0.7, 0.16, 'plain'),
-  sp('Selar Kuning', 0, 'teri', 0.1, 0.35, 60, 2, 0, '#ffe082', '#8d9e6b', 0.85, 0.2, 'stripe'),
-  sp('Tembang', 0, 'teri', 0.08, 0.3, 55, 2, 0, '#b0bec5', '#546e7a', 0.8, 0.22, 'spot'),
-  sp('Layang', 0, 'teri', 0.15, 0.5, 70, 3, 0, '#90caf9', '#37474f', 0.9, 0.18, 'stripe'),
-  sp('Kembung', 0, 'udang', 0.2, 0.6, 85, 3, 1, '#80cbc4', '#2e5f5a', 0.85, 0.24, 'band'),
-  sp('Julung-Julung', 0, 'teri', 0.05, 0.2, 65, 2, 1, '#a5d6a7', '#33691e', 1.0, 0.1, 'plain'),
-  sp('Cendro', 0, 'udang', 0.3, 0.9, 95, 4, 1, '#b39ddb', '#4527a0', 1.1, 0.12, 'plain'),
-  sp('Belanak', 0, 'teri', 0.25, 0.8, 75, 3, 0, '#d7ccc8', '#6d4c41', 0.85, 0.2, 'band'),
-  sp('Tongkol', 1, 'udang', 0.8, 2.5, 110, 5, 0, '#64b5f6', '#0d2f57', 0.95, 0.26, 'stripe'),
-  sp('Baronang', 1, 'udang', 0.4, 1.2, 130, 4, 1, '#fff59d', '#7a6a1f', 0.7, 0.34, 'spot'),
-  sp('Kakap Putih', 1, 'udang', 1.0, 3.5, 150, 5, 1, '#eceff1', '#607d8b', 0.9, 0.3, 'plain'),
-  sp('Kerapu Lumpur', 1, 'cumi', 0.8, 2.8, 160, 5, 1, '#a1887f', '#4e342e', 0.8, 0.32, 'spot'),
-  sp('Ekor Kuning', 1, 'udang', 0.6, 1.8, 140, 5, 1, '#fff176', '#1565c0', 0.85, 0.28, 'stripe'),
-  sp('Kuwe', 1, 'cumi', 1.2, 4.0, 145, 6, 1, '#b0bec5', '#263238', 0.8, 0.4, 'plain'),
-  sp('Tenggiri', 1, 'kembung', 1.5, 5.0, 170, 7, 2, '#90a4ae', '#102a43', 1.05, 0.22, 'band'),
-  sp('Kurisi', 1, 'udang', 0.3, 1.0, 120, 4, 0, '#ef9a9a', '#8e2434', 0.8, 0.26, 'stripe'),
-  sp('Kakap Merah', 2, 'cumi', 2.0, 6.5, 220, 7, 2, '#ef5350', '#7f1010', 0.95, 0.34, 'plain'),
-  sp('Kerapu Macan', 2, 'cumi', 2.5, 8.0, 260, 8, 2, '#ffcc80', '#5d3410', 0.9, 0.36, 'spot'),
-  sp('Kerapu Tikus', 2, 'kembung', 3.0, 9.0, 320, 8, 3, '#d7ccc8', '#3e2723', 0.85, 0.38, 'spot'),
-  sp('Tuna Sirip Kuning', 2, 'kembung', 4.0, 12.0, 240, 9, 2, '#fdd835', '#0d2f57', 1.0, 0.3, 'fin'),
-  sp('Pari Kembang', 2, 'cumi', 3.0, 10.0, 200, 7, 2, '#a1887f', '#37474f', 0.75, 0.5, 'spot'),
-  sp('Cakalang', 2, 'kembung', 2.0, 6.0, 190, 8, 2, '#7986cb', '#1a237e', 0.95, 0.28, 'band'),
-  sp('Hiu Karang', 2, 'kembung', 5.0, 15.0, 280, 10, 3, '#90a4ae', '#263238', 1.15, 0.26, 'fin'),
-  sp('Marlin Biru', 2, 'kembung', 8.0, 25.0, 400, 10, 3, '#42a5f5', '#0a1f44', 1.25, 0.24, 'fin'),
+  // --- Permukaan (depth 0) ---
+  { name: 'Teri Nasi', depth: 0, bait: 'teri', wMin: 0.02, wMax: 0.08, price: 40, fight: 1, rare: 1, c1: '#cfd8dc', c2: '#78909c', len: 0.7, hgt: 0.16, pattern: 'plain' },
+  { name: 'Selar Kuning', depth: 0, bait: 'teri', wMin: 0.1, wMax: 0.35, price: 60, fight: 2, rare: 1, c1: '#ffe082', c2: '#8d9e6b', len: 0.85, hgt: 0.2, pattern: 'stripe' },
+  { name: 'Tembang', depth: 0, bait: 'teri', wMin: 0.08, wMax: 0.3, price: 55, fight: 2, rare: 1, c1: '#b0bec5', c2: '#546e7a', len: 0.8, hgt: 0.22, pattern: 'spot' },
+  { name: 'Layang', depth: 0, bait: 'teri', wMin: 0.15, wMax: 0.5, price: 70, fight: 3, rare: 1, c1: '#90caf9', c2: '#37474f', len: 0.9, hgt: 0.18, pattern: 'stripe' },
+  { name: 'Kembung', depth: 0, bait: 'udang', wMin: 0.2, wMax: 0.6, price: 85, fight: 3, rare: 2, c1: '#80cbc4', c2: '#2e5f5a', len: 0.85, hgt: 0.24, pattern: 'band' },
+  { name: 'Julung-Julung', depth: 0, bait: 'teri', wMin: 0.05, wMax: 0.2, price: 65, fight: 2, rare: 2, c1: '#a5d6a7', c2: '#33691e', len: 1.0, hgt: 0.1, pattern: 'plain' },
+  { name: 'Cendro', depth: 0, bait: 'udang', wMin: 0.3, wMax: 0.9, price: 95, fight: 4, rare: 2, c1: '#b39ddb', c2: '#4527a0', len: 1.1, hgt: 0.12, pattern: 'plain' },
+  { name: 'Belanak', depth: 0, bait: 'teri', wMin: 0.25, wMax: 0.8, price: 75, fight: 3, rare: 2, c1: '#d7ccc8', c2: '#6d4c41', len: 0.85, hgt: 0.2, pattern: 'band' },
+  // --- Tengah (depth 1) ---
+  { name: 'Tongkol', depth: 1, bait: 'udang', wMin: 0.8, wMax: 2.5, price: 110, fight: 5, rare: 2, c1: '#64b5f6', c2: '#0d2f57', len: 0.95, hgt: 0.26, pattern: 'stripe' },
+  { name: 'Baronang', depth: 1, bait: 'udang', wMin: 0.4, wMax: 1.2, price: 130, fight: 4, rare: 3, c1: '#fff59d', c2: '#7a6a1f', len: 0.7, hgt: 0.34, pattern: 'spot' },
+  { name: 'Kakap Putih', depth: 1, bait: 'udang', wMin: 1.0, wMax: 3.5, price: 150, fight: 5, rare: 3, c1: '#eceff1', c2: '#607d8b', len: 0.9, hgt: 0.3, pattern: 'plain' },
+  { name: 'Kerapu Lumpur', depth: 1, bait: 'cumi', wMin: 0.8, wMax: 2.8, price: 160, fight: 5, rare: 3, c1: '#a1887f', c2: '#4e342e', len: 0.8, hgt: 0.32, pattern: 'spot' },
+  { name: 'Ekor Kuning', depth: 1, bait: 'udang', wMin: 0.6, wMax: 1.8, price: 140, fight: 5, rare: 3, c1: '#fff176', c2: '#1565c0', len: 0.85, hgt: 0.28, pattern: 'stripe' },
+  { name: 'Kuwe', depth: 1, bait: 'cumi', wMin: 1.2, wMax: 4.0, price: 145, fight: 6, rare: 3, c1: '#b0bec5', c2: '#263238', len: 0.8, hgt: 0.4, pattern: 'plain' },
+  { name: 'Tenggiri', depth: 1, bait: 'kembung', wMin: 1.5, wMax: 5.0, price: 170, fight: 7, rare: 4, c1: '#90a4ae', c2: '#102a43', len: 1.05, hgt: 0.22, pattern: 'band' },
+  { name: 'Kurisi', depth: 1, bait: 'udang', wMin: 0.3, wMax: 1.0, price: 120, fight: 4, rare: 3, c1: '#ef9a9a', c2: '#8e2434', len: 0.8, hgt: 0.26, pattern: 'stripe' },
+  // --- Dalam (depth 2) ---
+  { name: 'Kakap Merah', depth: 2, bait: 'cumi', wMin: 2.0, wMax: 6.5, price: 220, fight: 7, rare: 4, c1: '#ef5350', c2: '#7f1010', len: 0.95, hgt: 0.34, pattern: 'plain' },
+  { name: 'Kerapu Macan', depth: 2, bait: 'cumi', wMin: 2.5, wMax: 8.0, price: 260, fight: 8, rare: 5, c1: '#ffcc80', c2: '#5d3410', len: 0.9, hgt: 0.36, pattern: 'spot' },
+  { name: 'Kerapu Tikus', depth: 2, bait: 'kembung', wMin: 3.0, wMax: 9.0, price: 320, fight: 8, rare: 6, c1: '#d7ccc8', c2: '#3e2723', len: 0.85, hgt: 0.38, pattern: 'spot' },
+  { name: 'Tuna Sirip Kuning', depth: 2, bait: 'kembung', wMin: 4.0, wMax: 12.0, price: 240, fight: 9, rare: 5, c1: '#fdd835', c2: '#0d2f57', len: 1.0, hgt: 0.3, pattern: 'fin' },
+  { name: 'Pari Kembang', depth: 2, bait: 'cumi', wMin: 3.0, wMax: 10.0, price: 200, fight: 7, rare: 5, c1: '#a1887f', c2: '#37474f', len: 0.75, hgt: 0.5, pattern: 'spot' },
+  { name: 'Cakalang', depth: 2, bait: 'kembung', wMin: 2.0, wMax: 6.0, price: 190, fight: 8, rare: 4, c1: '#7986cb', c2: '#1a237e', len: 0.95, hgt: 0.28, pattern: 'band' },
+  { name: 'Hiu Karang', depth: 2, bait: 'kembung', wMin: 5.0, wMax: 15.0, price: 280, fight: 10, rare: 7, c1: '#90a4ae', c2: '#263238', len: 1.15, hgt: 0.26, pattern: 'fin' },
+  { name: 'Marlin Biru', depth: 2, bait: 'kembung', wMin: 8.0, wMax: 25.0, price: 400, fight: 10, rare: 9, c1: '#42a5f5', c2: '#0a1f44', len: 1.25, hgt: 0.24, pattern: 'fin' },
 ];
 
-// --- Danau Vulkanik (senja) -------------------------------------------------
+// --- Danau Vulkanik (senja, air tawar) ------------------------------------
 export const SPECIES_DANAU = [
-  sp('Wader Pari', 0, 'teri', 0.03, 0.15, 45, 1, 0, '#d7e8c8', '#5a7a3a', 0.8, 0.18, 'stripe'),
-  sp('Sepat Rawa', 0, 'teri', 0.02, 0.1, 40, 1, 0, '#cfd8dc', '#546e7a', 0.7, 0.3, 'band'),
-  sp('Nilem', 0, 'teri', 0.1, 0.4, 60, 2, 1, '#e8dcc8', '#8a6d3b', 0.85, 0.24, 'plain'),
-  sp('Betok', 0, 'udang', 0.1, 0.35, 70, 3, 1, '#a5b08a', '#3e4a26', 0.75, 0.32, 'band'),
-  sp('Mujair', 1, 'udang', 0.3, 1.2, 110, 4, 1, '#b8c4c8', '#37474f', 0.8, 0.34, 'band'),
-  sp('Nila Merah', 1, 'udang', 0.4, 1.6, 130, 4, 1, '#ef9a9a', '#8e2434', 0.8, 0.34, 'plain'),
-  sp('Gurame', 1, 'cumi', 1.0, 3.2, 180, 6, 2, '#c8b88a', '#5d4a1f', 0.85, 0.38, 'band'),
-  sp('Patin', 1, 'kembung', 1.5, 4.5, 150, 6, 1, '#b0bec5', '#455a64', 1.0, 0.24, 'plain'),
-  sp('Lele Dumbo', 2, 'cumi', 1.0, 4.0, 140, 7, 1, '#78909c', '#263238', 1.05, 0.2, 'plain'),
-  sp('Gabus', 2, 'cumi', 1.0, 3.5, 200, 7, 2, '#a1887f', '#3e2723', 1.1, 0.18, 'spot'),
-  sp('Baung', 2, 'kembung', 2.0, 6.0, 220, 8, 2, '#90a4ae', '#37474f', 1.0, 0.24, 'plain'),
-  sp('Belida', 2, 'kembung', 3.0, 8.0, 380, 9, 3, '#d7ccc8', '#4e342e', 1.15, 0.16, 'spot'),
+  { name: 'Wader Pari', depth: 0, bait: 'teri', wMin: 0.03, wMax: 0.15, price: 45, fight: 1, rare: 1, c1: '#d7e8c8', c2: '#5a7a3a', len: 0.8, hgt: 0.18, pattern: 'stripe' },
+  { name: 'Sepat Rawa', depth: 0, bait: 'teri', wMin: 0.02, wMax: 0.1, price: 40, fight: 1, rare: 1, c1: '#cfd8dc', c2: '#546e7a', len: 0.7, hgt: 0.3, pattern: 'band' },
+  { name: 'Nilem', depth: 0, bait: 'teri', wMin: 0.1, wMax: 0.4, price: 60, fight: 2, rare: 2, c1: '#e8dcc8', c2: '#8a6d3b', len: 0.85, hgt: 0.24, pattern: 'plain' },
+  { name: 'Betok', depth: 0, bait: 'udang', wMin: 0.1, wMax: 0.35, price: 70, fight: 3, rare: 2, c1: '#a5b08a', c2: '#3e4a26', len: 0.75, hgt: 0.32, pattern: 'band' },
+  { name: 'Mujair', depth: 1, bait: 'udang', wMin: 0.3, wMax: 1.2, price: 110, fight: 4, rare: 2, c1: '#b8c4c8', c2: '#37474f', len: 0.8, hgt: 0.34, pattern: 'band' },
+  { name: 'Nila Merah', depth: 1, bait: 'udang', wMin: 0.4, wMax: 1.6, price: 130, fight: 4, rare: 3, c1: '#ef9a9a', c2: '#8e2434', len: 0.8, hgt: 0.34, pattern: 'plain' },
+  { name: 'Gurame', depth: 1, bait: 'cumi', wMin: 1.0, wMax: 3.2, price: 180, fight: 6, rare: 4, c1: '#c8b88a', c2: '#5d4a1f', len: 0.85, hgt: 0.38, pattern: 'band' },
+  { name: 'Patin', depth: 1, bait: 'kembung', wMin: 1.5, wMax: 4.5, price: 150, fight: 6, rare: 3, c1: '#b0bec5', c2: '#455a64', len: 1.0, hgt: 0.24, pattern: 'plain' },
+  { name: 'Lele Dumbo', depth: 2, bait: 'cumi', wMin: 1.0, wMax: 4.0, price: 140, fight: 7, rare: 3, c1: '#78909c', c2: '#263238', len: 1.05, hgt: 0.2, pattern: 'plain' },
+  { name: 'Gabus', depth: 2, bait: 'cumi', wMin: 1.0, wMax: 3.5, price: 200, fight: 7, rare: 4, c1: '#a1887f', c2: '#3e2723', len: 1.1, hgt: 0.18, pattern: 'spot' },
+  { name: 'Baung', depth: 2, bait: 'kembung', wMin: 2.0, wMax: 6.0, price: 220, fight: 8, rare: 5, c1: '#90a4ae', c2: '#37474f', len: 1.0, hgt: 0.24, pattern: 'plain' },
+  { name: 'Belida', depth: 2, bait: 'kembung', wMin: 3.0, wMax: 8.0, price: 380, fight: 9, rare: 8, c1: '#d7ccc8', c2: '#4e342e', len: 1.15, hgt: 0.16, pattern: 'spot' },
 ];
 
-// --- Muara Sungai (pagi berkabut) -------------------------------------------
+// --- Muara Sungai (pagi berkabut, payau) ------------------------------------
 export const SPECIES_MUARA = [
-  sp('Belanak Muara', 0, 'teri', 0.2, 0.7, 75, 3, 0, '#d7ccc8', '#6d4c41', 0.85, 0.2, 'band'),
-  sp('Kiper', 0, 'teri', 0.08, 0.3, 65, 2, 1, '#b8c8a8', '#4a5d3a', 0.7, 0.36, 'spot'),
-  sp('Serinding', 0, 'teri', 0.05, 0.2, 55, 2, 0, '#efb0a8', '#8e3b30', 0.8, 0.22, 'plain'),
-  sp('Lidah Pasir', 0, 'udang', 0.15, 0.5, 80, 3, 1, '#c8bfa8', '#6d5c3a', 1.0, 0.12, 'spot'),
-  sp('Bandeng', 1, 'udang', 0.5, 2.0, 140, 5, 1, '#eceff1', '#607d8b', 0.95, 0.22, 'plain'),
-  sp('Kakap Muara', 1, 'udang', 1.0, 3.5, 170, 5, 1, '#e8ecec', '#546e7a', 0.9, 0.3, 'plain'),
-  sp('Sembilang', 1, 'cumi', 0.8, 2.5, 150, 6, 1, '#8d6e63', '#3e2723', 1.0, 0.2, 'plain'),
-  sp('Manyung Muda', 1, 'cumi', 1.2, 3.5, 170, 6, 2, '#a1887f', '#4e342e', 1.05, 0.22, 'plain'),
-  sp('Manyung', 2, 'kembung', 2.5, 7.0, 230, 8, 2, '#90a4ae', '#263238', 1.1, 0.24, 'plain'),
-  sp('Pari Muara', 2, 'cumi', 3.0, 9.0, 210, 7, 2, '#a8a29a', '#37474f', 0.75, 0.5, 'spot'),
-  sp('Sidat', 2, 'cumi', 1.5, 5.0, 300, 8, 3, '#6d7a5a', '#2e3620', 1.2, 0.12, 'plain'),
-  sp('Kakap Barramundi', 2, 'kembung', 4.0, 12.0, 360, 9, 3, '#cfd8dc', '#37474f', 1.0, 0.3, 'plain'),
+  { name: 'Belanak Muara', depth: 0, bait: 'teri', wMin: 0.2, wMax: 0.7, price: 75, fight: 3, rare: 1, c1: '#d7ccc8', c2: '#6d4c41', len: 0.85, hgt: 0.2, pattern: 'band' },
+  { name: 'Kiper', depth: 0, bait: 'teri', wMin: 0.08, wMax: 0.3, price: 65, fight: 2, rare: 2, c1: '#b8c8a8', c2: '#4a5d3a', len: 0.7, hgt: 0.36, pattern: 'spot' },
+  { name: 'Serinding', depth: 0, bait: 'teri', wMin: 0.05, wMax: 0.2, price: 55, fight: 2, rare: 1, c1: '#efb0a8', c2: '#8e3b30', len: 0.8, hgt: 0.22, pattern: 'plain' },
+  { name: 'Lidah Pasir', depth: 0, bait: 'udang', wMin: 0.15, wMax: 0.5, price: 80, fight: 3, rare: 2, c1: '#c8bfa8', c2: '#6d5c3a', len: 1.0, hgt: 0.12, pattern: 'spot' },
+  { name: 'Bandeng', depth: 1, bait: 'udang', wMin: 0.5, wMax: 2.0, price: 140, fight: 5, rare: 2, c1: '#eceff1', c2: '#607d8b', len: 0.95, hgt: 0.22, pattern: 'plain' },
+  { name: 'Kakap Muara', depth: 1, bait: 'udang', wMin: 1.0, wMax: 3.5, price: 170, fight: 5, rare: 3, c1: '#e8ecec', c2: '#546e7a', len: 0.9, hgt: 0.3, pattern: 'plain' },
+  { name: 'Sembilang', depth: 1, bait: 'cumi', wMin: 0.8, wMax: 2.5, price: 150, fight: 6, rare: 3, c1: '#8d6e63', c2: '#3e2723', len: 1.0, hgt: 0.2, pattern: 'plain' },
+  { name: 'Manyung Muda', depth: 1, bait: 'cumi', wMin: 1.2, wMax: 3.5, price: 170, fight: 6, rare: 4, c1: '#a1887f', c2: '#4e342e', len: 1.05, hgt: 0.22, pattern: 'plain' },
+  { name: 'Manyung', depth: 2, bait: 'kembung', wMin: 2.5, wMax: 7.0, price: 230, fight: 8, rare: 5, c1: '#90a4ae', c2: '#263238', len: 1.1, hgt: 0.24, pattern: 'plain' },
+  { name: 'Pari Muara', depth: 2, bait: 'cumi', wMin: 3.0, wMax: 9.0, price: 210, fight: 7, rare: 5, c1: '#a8a29a', c2: '#37474f', len: 0.75, hgt: 0.5, pattern: 'spot' },
+  { name: 'Sidat', depth: 2, bait: 'cumi', wMin: 1.5, wMax: 5.0, price: 300, fight: 8, rare: 6, c1: '#6d7a5a', c2: '#2e3620', len: 1.2, hgt: 0.12, pattern: 'plain' },
+  { name: 'Kakap Barramundi', depth: 2, bait: 'kembung', wMin: 4.0, wMax: 12.0, price: 360, fight: 9, rare: 7, c1: '#cfd8dc', c2: '#37474f', len: 1.0, hgt: 0.3, pattern: 'plain' },
 ];
 
-// --- Places: palette + light rig for the 3D scene ---------------------------
+// --- Places: each with its own palette, session clock and species ----------
 export const PLACES = [
   {
-    id: 'bagan', name: 'BAGAN MALAM', sub: 'Bagan Laut · malam',
+    id: 'bagan', name: 'BAGAN MALAM', sub: 'Bagan Laut · malam petromaks',
     session: { start: 19 * 60, end: 28 * 60, label: 'Malam' },
     species: SPECIES,
-    scene: {
-      skyTop: '#04102e', skyMid: '#0a2a52', skyBot: '#1c5a80',
-      water: '#0d3d63', waterDeep: '#06223d', fog: '#0a2c4e', fogNear: 30, fogFar: 160,
-      sunColor: '#bcd8ff', sunIntensity: 0.9, sunPos: [-28, 34, -80],
-      hemiSky: '#33507a', hemiGround: '#0a1a2c', hemiIntensity: 0.55,
-      lampColor: '#ffc46b', lampIntensity: 2.2, stars: true, celestial: 'moon',
-      silhouette: 'island', silhouetteColor: '#081a30',
+    rareName: 'Marlin Biru',
+    theme: {
+      sky: ['#040a26', '#0a2140', '#1a5878'], sea: ['#154e74', '#0c3557', '#082a49'],
+      bands: [['#175d86', '#114a6e', '#0e4066'], ['#0e3d63', '#0a2f52', '#082a49'], ['#082544', '#051a33', '#041426']],
+      celestial: 'moon', silhouette: 'island', stars: true, fog: 0,
+      cone: '255,196,80', glitter: '#ffd98a', deck: 'bagan', lamps: 2,
     },
   },
   {
-    id: 'danau', name: 'DANAU VULKANIK', sub: 'Danau Vulkanik · senja',
+    id: 'danau', name: 'DANAU VULKANIK', sub: 'Danau Vulkanik · senja tenang',
     session: { start: 16 * 60 + 30, end: 21 * 60 + 30, label: 'Senja' },
     species: SPECIES_DANAU,
-    scene: {
-      skyTop: '#2b1b4d', skyMid: '#8a3560', skyBot: '#f08a44',
-      water: '#4a3560', waterDeep: '#241a3d', fog: '#6a4258', fogNear: 26, fogFar: 150,
-      sunColor: '#ffb27a', sunIntensity: 1.5, sunPos: [-14, 7, -90],
-      hemiSky: '#7a5a8a', hemiGround: '#241a33', hemiIntensity: 0.5,
-      lampColor: '#ffa05a', lampIntensity: 0.7, stars: false, celestial: 'sunset',
-      silhouette: 'volcano', silhouetteColor: '#241433',
+    rareName: 'Belida',
+    theme: {
+      sky: ['#2b1b4d', '#7a2e5a', '#e8763a'], sea: ['#8a5570', '#54365e', '#2e2547'],
+      bands: [['#5e4470', '#46355e', '#382c52'], ['#3c2f55', '#2c2447', '#221b3a'], ['#241c3d', '#181230', '#100c24']],
+      celestial: 'sunset', silhouette: 'volcano', stars: false, fog: 0.12,
+      cone: '255,160,90', glitter: '#ffb27a', deck: 'dock', lamps: 1,
     },
   },
   {
     id: 'muara', name: 'MUARA PAGI', sub: 'Muara Sungai · pagi berkabut',
     session: { start: 5 * 60, end: 10 * 60, label: 'Pagi' },
     species: SPECIES_MUARA,
-    scene: {
-      skyTop: '#7e97a6', skyMid: '#aebfb8', skyBot: '#e2ecd6',
-      water: '#4a665c', waterDeep: '#243a32', fog: '#b9cabd', fogNear: 10, fogFar: 80,
-      sunColor: '#fff3d0', sunIntensity: 1.1, sunPos: [20, 16, -80],
-      hemiSky: '#c8d8c8', hemiGround: '#33504a', hemiIntensity: 0.75,
-      lampColor: '#e8f0d0', lampIntensity: 0.0, stars: false, celestial: 'palesun',
-      silhouette: 'mangrove', silhouetteColor: '#4a6355',
+    rareName: 'Kakap Barramundi',
+    theme: {
+      sky: ['#7e97a6', '#aebfb8', '#d9e4d2'], sea: ['#648276', '#4a665c', '#33504a'],
+      bands: [['#51705f', '#3f5c4f', '#354f45'], ['#3a5648', '#2d463c', '#243a32'], ['#263e35', '#1b2f29', '#14241f']],
+      celestial: 'palesun', silhouette: 'mangrove', stars: false, fog: 0.55,
+      cone: '220,235,200', glitter: '#e6f0d8', deck: 'bank', lamps: 0,
     },
   },
 ];
@@ -166,18 +142,6 @@ export function speciesByDepth(depth, placeId = 'bagan') {
   return speciesOfPlace(placeId).filter((s) => s.depth === depth);
 }
 
-export function speciesByName(name) {
-  return ALL_SPECIES.find((s) => s.name === name) || null;
-}
-
-// Book completion: a place is finished when every species in it
-// has been caught at least once; all three finished = game TAMAT.
-export function placeProgress(profile, placeId) {
-  const list = speciesOfPlace(placeId);
-  const caught = list.filter((s) => profile.caughtAll.includes(s.name)).length;
-  return { caught, total: list.length, done: caught === list.length };
-}
-
-export function gameComplete(profile) {
-  return PLACES.every((p) => placeProgress(profile, p.id).done);
+export function speciesIndex(sp) {
+  return ALL_SPECIES.indexOf(sp);
 }
